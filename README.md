@@ -59,6 +59,7 @@ tex2ast ast-remove-changes -i document.tex --print_change new   # also print to 
 tex2ast ast-remove-changes -i document.tex --changes-list=none         # disable custom commands
 tex2ast ast-remove-changes -i document.tex --changes-list=myconfig.txt # use custom config
 tex2ast ast-remove-changes -i document.tex --remove-empty-math           # remove empty math environments
+tex2ast ast-remove-changes -i document.tex --append-header              # prepend config file header
 tex2ast ast-remove-changes --project tex2ast.config.py     # use project config file
 ```
 
@@ -79,6 +80,7 @@ tex2ast remove-changes -i document.tex --print_change no    # silent
 tex2ast remove-changes -i document.tex --changes-list=none         # disable custom commands
 tex2ast remove-changes -i document.tex --changes-list=myconfig.txt # use custom config
 tex2ast remove-changes -i document.tex --remove-empty-math           # remove empty math environments
+tex2ast remove-changes -i document.tex --append-header              # prepend config file header
 tex2ast remove-changes --project tex2ast.config.py     # use project config file
 ```
 
@@ -139,6 +141,7 @@ tex2ast_config=dict(
     input_tex="main.tex",
     output_tex="main_clean.tex",
     remove_empty_math=True,
+    append_header=True,  # Prepend a comment showing the config file path
     changes_list=r"""
     \cancel{old}
     \tG{new}

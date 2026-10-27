@@ -22,6 +22,9 @@ changes1 = {
 
     # Remove empty math environments
     'remove_empty_math': True,
+
+    # Prepend a header comment showing the config file path
+    # 'append_header': True,
 }
 changes2 = copy.copy(changes1)
 changes2["ouput_tex"]='main_cleaned_grep.tex'
