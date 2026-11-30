@@ -1,0 +1,31 @@
+% Bibliography for the English example project.
+%
+% The entries below intentionally contain revision markup (\added, \replaceG,
+% \sG, \cancel, ...) so that `output_bib` has something to clean: when
+% `output_bib` is set in tex2ast.config.py, the markup here is resolved with
+% the same mode/commands as the .tex file and written to refs_cleaned.bib.
+
+@article{ref2021,
+  author  = {Smith, John and Doe, Jane},
+  title   = {A \replaceG{new}{old} approach to collaborative writing},
+  journal = {Journal of Text Processing},
+  volume  = {12},
+  number  = {3},
+  pages   = {45--67},
+  year    = {2021}
+}
+
+@inproceedings{ref2022,
+  author    = {Lee, Alice and Chen, Bo},
+  title     = {Tracking \added{recent} revisions in \LaTeX{} documents},
+  booktitle = {Proceedings of the \replaceG{International}{Global} Workshop on Document Engineering},
+  year      = {2022},
+  pages     = {101--110}
+}
+
+@book{knuth1984,
+  author    = {Knuth, Donald E.},
+  title     = {The \TeX{}book},
+  publisher = {Addison-Wesley},
+  year      = {1984}
+}

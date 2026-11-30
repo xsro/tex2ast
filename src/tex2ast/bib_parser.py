@@ -1,5 +1,6 @@
 """Parse BibTeX files and extract entries."""
 
+import os
 import re
 from pathlib import Path
 from dataclasses import dataclass, field
@@ -326,6 +327,103 @@ def _find_bib_files(content: str, base_dir: Path) -> list[Path]:
                 bib_files.append(bib_path)
 
     return bib_files
+
+
+def clean_bib_text(
+    text: str,
+    mode: str,
+    custom_commands: list[dict] | None = None,
+) -> str:
+    """Strip change markup from BibTeX text.
+
+    Unlike :func:`tex2ast.remove_changes.process_changes`, no document scoping
+    is applied: the whole file is processed, so revision markup inside field
+    values (e.g. ``title = {A \\added{new} result}``) is resolved.
+
+    Args:
+        text: Raw BibTeX content
+        mode: 'new' or 'old'
+        custom_commands: Change specs from the project config
+
+    Returns:
+        BibTeX content without change markup
+    """
+    from .remove_changes import _process_changes_unconditional
+
+    return _process_changes_unconditional(text, mode, custom_commands)
+
+
+def write_cleaned_bib(
+    bib_files: list[Path],
+    output_path: Path,
+    mode: str,
+    custom_commands: list[dict] | None = None,
+    encoding: str = 'utf-8',
+) -> Path:
+    """Write a change-free copy of one or more .bib files.
+
+    All entries are copied verbatim (formatting and ``@string`` definitions
+    preserved) with the revision markup resolved. Multiple input files are
+    concatenated into a single output file.
+
+    Args:
+        bib_files: Source .bib files
+        output_path: Destination .bib file
+        mode: 'new' or 'old'
+        custom_commands: Change specs from the project config
+        encoding: File encoding
+
+    Returns:
+        The output path
+    """
+    parts = []
+    for bib_file in bib_files:
+        content = bib_file.read_text(encoding=encoding, errors='replace')
+        cleaned = clean_bib_text(content, mode, custom_commands).strip('\n')
+        parts.append(cleaned)
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text('\n\n'.join(parts) + '\n', encoding=encoding)
+    return output_path
+
+
+def rewrite_bib_references(tex_text: str, bib_path: Path, base_dir: Path) -> str:
+    """Retarget ``\\bibliography``/``\\addbibresource`` at a cleaned .bib file.
+
+    Args:
+        tex_text: LaTeX source
+        bib_path: Path of the cleaned .bib file
+        base_dir: Directory the injected path is relative to - normally the
+            main .tex file's directory, since that is how LaTeX/BibTeX resolve
+            bibliography paths (also when the output is written elsewhere).
+
+    Returns:
+        LaTeX source whose bibliography commands point at *bib_path*
+    """
+    try:
+        # os.path.relpath handles a bib outside base_dir (returns ../...),
+        # unlike Path.relative_to which only accepts prefixes.
+        rel = Path(os.path.relpath(bib_path.resolve(), base_dir.resolve())).as_posix()
+    except ValueError:
+        # Different drive (Windows) - fall back to an absolute path.
+        rel = bib_path.resolve().as_posix()
+
+    # \bibliography takes the name without the .bib extension
+    stem = rel[:-4] if rel.endswith('.bib') else rel
+    # \addbibresource (biblatex) expects the extension
+    resource = rel if rel.endswith('.bib') else rel + '.bib'
+
+    tex_text = re.sub(
+        r'\\bibliography\s*\{[^}]*\}',
+        lambda _m: '\\bibliography{' + stem + '}',
+        tex_text,
+    )
+    tex_text = re.sub(
+        r'\\addbibresource\s*\{[^}]*\}',
+        lambda _m: '\\addbibresource{' + resource + '}',
+        tex_text,
+    )
+    return tex_text
 
 
 def format_bib_entry(entry: BibEntry) -> str:

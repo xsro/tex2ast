@@ -136,6 +136,7 @@ tex2ast remove-changes --project tex2ast.config.py     # 使用项目配置文�
 tex2ast_config=dict(
     input_tex="main.tex",
     output_tex="main_clean.tex",
+    output_bib="refs_clean.bib",  # 已去除修订标记的 bib 副本
     remove_empty_math=True,
     changes_list=r"""
     \cancel{old}
@@ -146,6 +147,25 @@ tex2ast_config=dict(
 
 使用 `tex2ast remove-changes --project tex2ast.config.py` 运行。
 CLI 选项覆盖配置文件设置。
+
+#### 清理参考文献（`output_bib`）
+
+设置 `output_bib`（或使用 `--output-bib refs_clean.bib`）后，`\bibliography` /
+`\addbibresource` 引用的 `.bib` 文件会被复制一份并去除其中的修订标记，
+同时输出 `.tex` 中的参考文献指向清理后的文件：
+
+```bash
+tex2ast ast-remove-changes -i main.tex -o main_clean.tex --output-bib refs_clean.bib
+```
+
+- 条目原样复制（保留格式与 `@string` 块），仅按与 `.tex` 相同的模式/自定义命令
+  去除修订标记。
+- 多个 bib 文件会合并到同一个 `output_bib` 文件中。
+- `output_bib` 使用相对路径时，相对于项目配置所在目录（仅用 CLI 选项时相对于当前目录）。
+- 输出中的 `\bibliography{...}` / `\addbibresource{...}` 会被改写为指向清理后的文件
+  （路径相对于主 `.tex` 所在目录，这与 LaTeX 的解析规则一致，因此输出文件写到别处也能用），
+  从而生成的文档无需 `changes` 宏包即可编译；若清理后的 bib 不在项目目录内，则使用绝对路径。
+- 若未找到参考文献命令，会给出警告并原样写出 `.tex`。
 
 ### `tex2ast dependency` - 分析文件依赖
 

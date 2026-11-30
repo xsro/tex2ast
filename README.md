@@ -140,6 +140,7 @@ A `tex2ast.config.py` file can define project-level settings:
 tex2ast_config=dict(
     input_tex="main.tex",
     output_tex="main_clean.tex",
+    output_bib="refs_clean.bib",  # cleaned copy of the \bibliography files
     remove_empty_math=True,
     append_header=True,  # Prepend a comment showing the config file path
     changes_list=r"""
@@ -151,6 +152,32 @@ tex2ast_config=dict(
 
 Run with `tex2ast remove-changes --project tex2ast.config.py`.
 CLI options override config file settings.
+
+#### Cleaning the bibliography (`output_bib`)
+
+When `output_bib` is set (or `--output-bib refs_clean.bib` is passed), the
+`.bib` files referenced by `\bibliography` / `\addbibresource` are copied
+with their revision markup resolved, and the output `.tex` is pointed at the
+cleaned file:
+
+```bash
+tex2ast ast-remove-changes -i main.tex -o main_clean.tex --output-bib refs_clean.bib
+```
+
+- Entries are copied verbatim (formatting and `@string` blocks preserved);
+  only the change markup is removed, using the same mode and custom commands
+  as the `.tex` file.
+- Multiple bibliography files are merged into the single `output_bib` file.
+- The relative path used for `output_bib` is resolved against the project
+  config directory (or the current directory when using CLI options).
+- The `\bibliography{...}` / `\addbibresource{...}` command in the output is
+  rewritten to the cleaned file (path relative to the main `.tex` directory,
+  which is how LaTeX resolves it — so this also works when the output is
+  written elsewhere), so the generated document compiles without the `changes`
+  package. If the cleaned bib lives outside the project directory, an absolute
+  path is used.
+- If no bibliography command is found, a warning is printed and the `.tex` is
+  written unchanged.
 
 ### `tex2ast dependency` - Analyze file dependencies
 

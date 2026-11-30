@@ -15,7 +15,12 @@ from .ast_nodes import LatexAST, ASTNode, SourcePos, SourceRange
 from .remove_changes import expand_and_remove_changes
 from .ast_remove_changes import ast_remove_changes as ast_remove_changes_ast, parse_changes_list
 from .dependency import collect_all_dependencies, find_unreferenced_files, format_dependencies
-from .bib_parser import extract_cited_entries, format_bib_entries, _find_bib_files
+from .bib_parser import (
+    extract_cited_entries,
+    format_bib_entries,
+    _find_bib_files,
+    rewrite_bib_references,
+)
 from .build import run_build, pack_dependency_files, extract_zip_project, expand_steps, TOOL_COMMANDS, STEP_ALIASES
 from .expand import expand_latex
 
@@ -358,6 +363,49 @@ def _get_command_config(config: dict, command_name: str) -> dict:
     return config
 
 
+def _resolve_output_bib(output_bib: Optional[str],
+                        config_dir: Optional[Path]) -> Optional[Path]:
+    """Resolve the output_bib setting to an absolute path.
+
+    Relative paths are interpreted against the project config directory (or the
+    current working directory when no --project was given).
+    """
+    if not output_bib:
+        return None
+    path = Path(output_bib)
+    if not path.is_absolute():
+        path = (config_dir or Path.cwd()) / path
+    return path.resolve()
+
+
+def _write_output_bib(tex_text: str, bib_target: Path, root_dir: Path,
+                      mode: str, custom_commands, encoding: str) -> str:
+    """Write a change-free copy of the project's .bib and retarget the tex.
+
+    The bib files are discovered from the (already expanded) LaTeX source via
+    \\bibliography / \\addbibresource. Revision markup inside the entries is
+    resolved with the same mode and custom commands as the .tex, and the
+    cleaned .bib is written to *bib_target*. The ``\\bibliography`` command in
+    *tex_text* is then pointed at the new file so the output compiles without
+    the ``changes`` package. The injected path is relative to the main file's
+    directory (*root_dir*), which is how LaTeX resolves bibliography paths.
+    """
+    from .bib_parser import _find_bib_files, write_cleaned_bib, rewrite_bib_references
+
+    bib_files = _find_bib_files(tex_text, root_dir)
+    if not bib_files:
+        click.echo(
+            f"Warning: output_bib is set but no \\bibliography/\\addbibresource "
+            f"found in {root_dir}; skipping {bib_target}",
+            err=True,
+        )
+        return tex_text
+
+    write_cleaned_bib(bib_files, bib_target, mode, custom_commands, encoding=encoding)
+    click.echo(f"Written bib to: {bib_target}")
+    return rewrite_bib_references(tex_text, bib_target, root_dir)
+
+
 @cli.command('remove-changes')
 @click.option('--input', '-i', 'input_file',
               type=click.Path(exists=True),
@@ -385,13 +433,17 @@ def _get_command_config(config: dict, command_name: str) -> dict:
 @click.option('--append-header',
               is_flag=True, default=False,
               help='Prepend a comment showing the config file that generated this output')
+@click.option('--output-bib', 'output_bib',
+              default=None,
+              help='Write a change-free copy of the cited .bib file and point the output at it')
 @click.option('--project', 'project_config',
               default=None,
               help='Path to tex2ast.config.py for project-level settings')
 def remove_changes(input_file: str, output_file: Optional[str],
                    mode_old: bool, print_change: Optional[str], encoding: str,
                    changes_list: Optional[str], remove_empty_math: bool,
-                   append_header: bool, project_config: Optional[str]):
+                   append_header: bool, output_bib: Optional[str],
+                   project_config: Optional[str]):
     """Remove changes package markup from LaTeX files.
 
     Supports \\added, \\deleted, \\replaced, \\comment, \\highlight commands.
@@ -399,6 +451,10 @@ def remove_changes(input_file: str, output_file: Optional[str],
 
     Custom revision commands can be configured via .config/remove-changes.txt.
     Use --changes-list=none to disable, or --changes-list=<path> for custom config.
+
+    With --output-bib (or output_bib in the project config), the .bib files
+    referenced by \bibliography/\addbibresource are copied with revision markup
+    resolved, and the output .tex is pointed at the cleaned file.
 
     Without -o, defaults to <input>_new.tex or <input>_old.tex.
 
@@ -417,6 +473,8 @@ def remove_changes(input_file: str, output_file: Optional[str],
         tex2ast remove-changes -i document.tex --changes-list=myconfig.txt
 
         tex2ast remove-changes -i document.tex --remove-empty-math
+
+        tex2ast remove-changes -i document.tex -o clean.tex --output-bib refs_clean.bib
 
         tex2ast remove-changes --project tex2ast.config.py
     """
@@ -443,11 +501,15 @@ def remove_changes(input_file: str, output_file: Optional[str],
         remove_empty_math = config_overrides['remove_empty_math']
     if 'append_header' in config_overrides and not append_header:
         append_header = config_overrides['append_header']
+    if 'output_bib' in config_overrides and not output_bib:
+        output_bib = config_overrides['output_bib']
 
     # Validate input file
     if not input_file:
         click.echo("Error: --input is required (or specify input_tex in project config)", err=True)
         sys.exit(1)
+
+    bib_target = _resolve_output_bib(output_bib, config_dir)
 
     # Handle changes_list from config (as inline text, not file path)
     if 'changes_list' in config_overrides and changes_list is None:
@@ -482,6 +544,12 @@ def remove_changes(input_file: str, output_file: Optional[str],
             rel_path = config_path.as_posix()
         result = f"% Generated by: {rel_path}\n" + result
 
+    # Write the cleaned .bib and retarget \bibliography in the output
+    if bib_target:
+        result = _write_output_bib(
+            result, bib_target, input_path.parent, mode, custom_commands, encoding
+        )
+
     output_path.write_text(result, encoding=encoding)
 
     # Print result if requested
@@ -493,13 +561,13 @@ def remove_changes(input_file: str, output_file: Optional[str],
         if print_mode == mode:
             click.echo(result, nl=False)
         else:
-            click.echo(
-                expand_and_remove_changes(
-                    input_path, print_mode, custom_commands=custom_commands,
-                    remove_empty=remove_empty_math
-                ),
-                nl=False
+            alt = expand_and_remove_changes(
+                input_path, print_mode, custom_commands=custom_commands,
+                remove_empty=remove_empty_math
             )
+            if bib_target:
+                alt = rewrite_bib_references(alt, bib_target, input_path.parent)
+            click.echo(alt, nl=False)
     else:
         click.echo(f"Written to: {output_path}")
 
@@ -531,13 +599,17 @@ def remove_changes(input_file: str, output_file: Optional[str],
 @click.option('--append-header',
               is_flag=True, default=False,
               help='Prepend a comment showing the config file that generated this output')
+@click.option('--output-bib', 'output_bib',
+              default=None,
+              help='Write a change-free copy of the cited .bib file and point the output at it')
 @click.option('--project', 'project_config',
               default=None,
               help='Path to tex2ast.config.py for project-level settings')
 def ast_remove_changes(input_file: str, output_file: Optional[str],
                        mode_old: bool, print_change: Optional[str], encoding: str,
                        changes_list: Optional[str], remove_empty_math: bool,
-                       append_header: bool, project_config: Optional[str]):
+                       append_header: bool, output_bib: Optional[str],
+                       project_config: Optional[str]):
     """Remove changes package markup from LaTeX files using AST-based approach.
 
     Uses AST transformation instead of regex for more robust processing.
@@ -546,6 +618,10 @@ def ast_remove_changes(input_file: str, output_file: Optional[str],
 
     Custom revision commands can be configured via .config/remove-changes.txt.
     Use --changes-list=none to disable, or --changes-list=<path> for custom config.
+
+    With --output-bib (or output_bib in the project config), the .bib files
+    referenced by \bibliography/\addbibresource are copied with revision markup
+    resolved, and the output .tex is pointed at the cleaned file.
 
     Without -o, defaults to <input>_new.tex or <input>_old.tex.
 
@@ -562,6 +638,8 @@ def ast_remove_changes(input_file: str, output_file: Optional[str],
         tex2ast ast-remove-changes -i document.tex --changes-list=none
 
         tex2ast ast-remove-changes -i document.tex --remove-empty-math
+
+        tex2ast ast-remove-changes -i document.tex -o clean.tex --output-bib refs_clean.bib
 
         tex2ast ast-remove-changes --project tex2ast.config.py
     """
@@ -588,11 +666,15 @@ def ast_remove_changes(input_file: str, output_file: Optional[str],
         remove_empty_math = config_overrides['remove_empty_math']
     if 'append_header' in config_overrides and not append_header:
         append_header = config_overrides['append_header']
+    if 'output_bib' in config_overrides and not output_bib:
+        output_bib = config_overrides['output_bib']
 
     # Validate input file
     if not input_file:
         click.echo("Error: --input is required (or specify input_tex in project config)", err=True)
         sys.exit(1)
+
+    bib_target = _resolve_output_bib(output_bib, config_dir)
 
     # Handle changes_list from config (as inline text, not file path)
     if 'changes_list' in config_overrides and changes_list is None:
@@ -634,6 +716,13 @@ def ast_remove_changes(input_file: str, output_file: Optional[str],
             rel_path = config_path.as_posix()
         result = f"% Generated by: {rel_path}\n" + result
 
+    # Write the cleaned .bib and retarget \bibliography in the output
+    if bib_target:
+        bib_commands = get_changes_commands(changes_list)
+        result = _write_output_bib(
+            result, bib_target, input_path.parent, mode, bib_commands, encoding
+        )
+
     output_path.write_text(result, encoding=encoding)
 
     # Print result if requested
@@ -645,13 +734,13 @@ def ast_remove_changes(input_file: str, output_file: Optional[str],
         if print_mode == mode:
             click.echo(result, nl=False)
         else:
-            click.echo(
-                ast_remove_changes_ast(
-                    input_path, print_mode, changes_list=changes_list_dict,
-                    remove_empty=remove_empty_math
-                ),
-                nl=False
+            alt = ast_remove_changes_ast(
+                input_path, print_mode, changes_list=changes_list_dict,
+                remove_empty=remove_empty_math
             )
+            if bib_target:
+                alt = rewrite_bib_references(alt, bib_target, input_path.parent)
+            click.echo(alt, nl=False)
     else:
         click.echo(f"Written to: {output_path}")
 

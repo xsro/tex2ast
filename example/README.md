@@ -9,17 +9,17 @@ example/
 ├── README.md
 ├── english/
 │   ├── main.tex              # Main document with \input/\include
-│   ├── intro.tex             # Included file (introduction)
-│   ├── methodology.tex       # Included file (methodology)
-│   ├── results.tex           # Included file (results)
+│   ├── body/                 # Included files (intro, methodology, results)
+│   ├── references.bib        # Bibliography (contains revision markup)
+│   ├── refs_cleaned.bib      # Generated: bibliography without markup
+│   ├── main_cleaned.tex      # Generated: AST output (ast-remove-changes)
+│   ├── main_cleaned_grep.tex # Generated: regex output (remove-changes)
 │   ├── tex2ast.config.py     # Project configuration
 │   └── .config/
 │       └── remove-changes.txt # Custom changes commands config
 └── chinese/
     ├── main.tex              # Main document with \input/\include
-    ├── intro.tex             # Included file (introduction)
-    ├── methodology.tex       # Included file (methodology)
-    ├── results.tex           # Included file (results)
+    ├── body/                 # Included files (intro, methodology, results)
     ├── tex2ast.config.py     # Project configuration
     └── .config/
         └── remove-changes.txt # Custom changes commands config
@@ -34,10 +34,26 @@ A complete LaTeX research paper demonstrating:
 - The `changes` package for tracking revisions (`\added`, `\deleted`, `\replaced`, `\highlight`, `\cancel`)
 - Math environments (equations, inline math)
 - Figures and captions
-- Bibliography references
+- Bibliography references (see below)
 - Itemized and enumerated lists
 - Cross-references (`\ref`, `\label`)
 - Custom revision commands via config file
+- Bibliography cleanup via `output_bib`
+
+#### Bibliography cleanup (`references.bib` → `refs_cleaned.bib`)
+
+`references.bib` intentionally contains revision markup inside its fields
+(`\replaceG{new}{old}`, `\added{...}`). Because the example config sets
+`output_bib`, running either command writes `refs_cleaned.bib` with that markup
+resolved, and rewrites `\bibliography{references}` in the generated `.tex` to
+`\bibliography{refs_cleaned}` — so the cleaned document compiles without the
+`changes` package.
+
+```bash
+tex2ast ast-remove-changes --project example/english/tex2ast.config.py
+# Written bib to: example/english/refs_cleaned.bib
+# Written to: example/english/main_cleaned.tex   (\bibliography{refs_cleaned})
+```
 
 ### Chinese Project (`chinese/`)
 A Chinese-language LaTeX research paper using the `ctex` package, demonstrating:
@@ -52,6 +68,8 @@ A Chinese-language LaTeX research paper using the `ctex` package, demonstrating:
 Project-level configuration that defines:
 - `input_tex`: Main input file
 - `output_tex`: Output file path
+- `output_bib`: Cleaned copy of the `.bib` files (change markup removed); the
+  output `.tex` is retargeted to it
 - `changes_list`: Inline changes commands configuration
 - `remove_empty_math`: Whether to remove empty math environments
 
@@ -73,6 +91,10 @@ tex2ast ast-remove-changes -i example/english/main.tex --print_change new
 # Use project config (no -i needed)
 tex2ast remove-changes --project example/english/tex2ast.config.py
 tex2ast ast-remove-changes --project example/chinese/tex2ast.config.py
+
+# Clean the bibliography as well (also set via output_bib in the config)
+tex2ast ast-remove-changes -i example/english/main.tex -o /tmp/clean.tex \
+    --output-bib /tmp/refs_cleaned.bib
 
 # Expand includes
 tex2ast expand -i example/english/main.tex
