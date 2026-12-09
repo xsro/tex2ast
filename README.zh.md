@@ -10,6 +10,7 @@
 - **依赖分析**：查找所有引用的 input/graphics 文件，清理未引用的文件
 - **BibTeX 提取**：将引用的 bib 条目导出到新文件
 - **展开 include**：将 `\input` 和 `\include` 合并为单个自包含 .tex 文件
+- **项目打包**：将入口 .tex 及其全部依赖打包为 zip，便于分享与归档
 - **构建自动化**：按顺序运行 xelatex/pdflatex/biber/bibtex 并跟踪文件
 - 完整的 XeLaTeX 语法支持（CJK、数学、表格、图片等）
 
@@ -204,6 +205,43 @@ tex2ast expand -i main.tex -o merged.tex      # 自定义输出路径
 - 相对路径从主文件目录解析
 - 检测并跳过循环引用
 
+### `tex2ast pack` - 将项目打包为 zip
+
+```bash
+tex2ast pack --input_tex main.tex --output_zip=project.zip
+
+tex2ast pack -i main.tex                              # 默认输出 main_packed.zip
+tex2ast pack -i main.tex -o project.zip -v            # 逐条列出打包的文件
+tex2ast pack -i src/main.tex -r . -o project.zip      # 归档根目录 = 项目目录
+tex2ast pack --project tex2ast.config.py              # 从配置文件读取参数
+```
+
+- 直接从 LaTeX 源码静态分析依赖，无需先编译
+- 递归跟踪 `\input`、`\include`、`\includeonly`，保留子目录结构
+- 打包 `\includegraphics`、`\bibliography`/`\addbibresource`、`\lstinputlisting`、
+  `\includestandalone`、`\includesvg`、`\verbatiminput`、`\inputminted` 引用的文件
+- 包含项目中实际存在的本地 `.sty`/`.cls`（系统宏包不参与打包）
+- 归档内路径相对 `--root`（默认为入口文件所在目录），解压后即可直接编译；
+  输出名缺少 `.zip` 时自动补全
+- 引用但缺失的文件会以警告形式提示并跳过
+
+项目配置（相对路径相对配置文件所在目录解析）：
+
+```python
+tex2ast_config = {
+    'pack': {
+        'input_tex': 'main.tex',        # 入口 .tex 文件
+        'output_zip': 'dist/project.zip',
+        'root': '.',                    # 可选：归档根目录
+        'encoding': 'utf-8',            # 可选，默认自动识别
+        'verbose': True,                # 可选
+    },
+}
+```
+
+命令行参数的优先级高于配置文件；也兼容 `input_zip`/`output_tex` 旧别名以及
+非嵌套（扁平）的配置写法。
+
 ### `tex2ast build` - 运行 LaTeX 构建工具
 
 ```bash
@@ -290,6 +328,7 @@ tex2ast/
 │   ├── dependency.py     # 依赖分析器
 │   ├── bib_parser.py     # BibTeX 解析器
 │   ├── expand.py         # LaTeX include 展开器
+│   ├── pack.py           # 项目依赖打包器（zip）
 │   ├── build.py          # LaTeX 构建自动化
 │   └── cli.py            # 命令行接口
 ├── pyproject.toml

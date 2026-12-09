@@ -10,6 +10,7 @@ LaTeX to AST converter with XeLaTeX support, roundtrip conversion, and utility c
 - **Dependency analysis**: Find all included/input/graphics files, clean unreferenced files
 - **BibTeX extraction**: Export cited bib entries to a new file
 - **Expand includes**: Merge `\input` and `\include` into a single self-contained .tex file
+- **Project packing**: Zip the entry .tex file and all its dependencies for sharing/archiving
 - **Build automation**: Run xelatex/pdflatex/biber/bibtex sequentially with file tracking
 - Full XeLaTeX syntax support (CJK, math, tables, figures, etc.)
 
@@ -216,6 +217,44 @@ tex2ast expand -i main.tex -o merged.tex      # custom output path
 - Relative paths are resolved from the main file's directory
 - Circular includes are detected and skipped
 
+### `tex2ast pack` - Pack a project into a zip archive
+
+```bash
+tex2ast pack --input_tex main.tex --output_zip=project.zip
+
+tex2ast pack -i main.tex                              # default: main_packed.zip
+tex2ast pack -i main.tex -o project.zip -v            # list packed files
+tex2ast pack -i src/main.tex -r . -o project.zip      # archive root = project dir
+tex2ast pack --project tex2ast.config.py              # settings from config file
+```
+
+- Statically discovers dependencies from the LaTeX source (no compilation needed)
+- Follows `\input`, `\include`, `\includeonly` recursively (subdirectories preserved)
+- Packs `\includegraphics`, `\bibliography`/`\addbibresource`, `\lstinputlisting`,
+  `\includestandalone`, `\includesvg`, `\verbatiminput`, `\inputminted`
+- Includes local `.sty`/`.cls` files that exist in the project (system packages are ignored)
+- Archive paths are relative to `--root` (default: the entry file's directory), so the
+  extracted archive is directly compilable; `.zip` is appended when the output lacks it
+- Referenced files that are missing are reported as warnings and skipped
+
+Project config (relative paths are resolved against the config file's directory):
+
+```python
+tex2ast_config = {
+    'pack': {
+        'input_tex': 'main.tex',        # entry .tex file
+        'output_zip': 'dist/project.zip',
+        'root': '.',                    # optional archive root
+        'encoding': 'utf-8',            # optional, default: auto-detect
+        'verbose': True,                # optional
+    },
+}
+```
+
+CLI options take precedence over config values; `input_zip`/`output_tex` are
+accepted as legacy aliases for `input_tex`/`output_zip`, and a flat
+(non-nested) config works too.
+
 ### `tex2ast build` - Run LaTeX build tools
 
 ```bash
@@ -301,6 +340,7 @@ tex2ast/
 │   ├── dependency.py     # Dependency analyzer
 │   ├── bib_parser.py     # BibTeX parser
 │   ├── expand.py         # LaTeX include expander
+│   ├── pack.py           # Project dependency packer (zip)
 │   ├── build.py          # LaTeX build automation
 │   └── cli.py            # Command-line interface
 ├── pyproject.toml

@@ -901,6 +901,166 @@ def expand(input_file: str, output_file: Optional[str], encoding: str):
     click.echo(f"Expanded to: {output_path}")
 
 
+@cli.command('pack')
+@click.option('--input_tex', '-i', 'input_file',
+              type=click.Path(exists=False, dir_okay=False),
+              default=None,
+              help='Entry LaTeX .tex file (required unless --project sets input_tex)')
+@click.option('--output_zip', '-o', 'output_file',
+              type=click.Path(),
+              default=None,
+              help='Output zip archive (default: <input>_packed.zip)')
+@click.option('--root', '-r', 'root_dir',
+              type=click.Path(exists=False, file_okay=False),
+              default=None,
+              help='Archive root directory (default: directory of the input file)')
+@click.option('--encoding', '-e',
+              default=None,
+              help='Encoding for reading .tex files (default: auto-detect)')
+@click.option('--verbose', '-v',
+              is_flag=True, default=False,
+              help='List every packed file')
+@click.option('--project', 'project_config',
+              default=None,
+              help='Path to tex2ast.config.py for project-level settings')
+def pack(input_file: Optional[str], output_file: Optional[str],
+         root_dir: Optional[str], encoding: Optional[str], verbose: bool,
+         project_config: Optional[str]):
+    """Pack a LaTeX project and all dependencies into a zip archive.
+
+    Dependencies are discovered statically (no compilation needed) from
+    \\input, \\include, \\includegraphics, \\bibliography,
+    \\addbibresource and local .sty/.cls files. Paths inside the archive are
+    relative to the archive root, so unzipping yields a compilable project.
+
+    Settings can also come from a project config file (--project):
+
+    \b
+        tex2ast_config = {
+            'pack': {
+                'input_tex': 'main.tex',
+                'output_zip': 'project.zip',
+                'root': '.',
+            },
+        }
+
+    Relative paths in the config file are resolved against the config file's
+    directory. CLI options take precedence over config values.
+
+    Examples:
+
+        tex2ast pack --input_tex main.tex --output_zip=project.zip
+
+        tex2ast pack -i main.tex                    # main_packed.zip
+
+        tex2ast pack -i body/main.tex -r . -o project.zip -v
+
+        tex2ast pack --project tex2ast.config.py -v
+    """
+    from .pack import pack_project
+
+    # Load project config if specified
+    config_overrides: dict = {}
+    config_dir: Optional[Path] = None
+    if project_config:
+        try:
+            config = _load_project_config(project_config)
+        except (FileNotFoundError, ValueError) as e:
+            click.echo(f"Error: {e}", err=True)
+            sys.exit(1)
+        config_overrides = _get_command_config(config, 'pack')
+        config_dir = Path(project_config).resolve().parent
+
+    def _config_path(*keys: str) -> Optional[str]:
+        """First non-empty config value, resolved against the config dir."""
+        for key in keys:
+            value = config_overrides.get(key)
+            if value in (None, ''):
+                continue
+            path = Path(value)
+            if not path.is_absolute() and config_dir:
+                path = config_dir / path
+            return str(path)
+        return None
+
+    # Apply config defaults (CLI options take precedence)
+    if not input_file:
+        input_file = _config_path('input_tex', 'input_zip')
+    if not output_file:
+        output_file = _config_path('output_zip', 'output_tex')
+    if not root_dir:
+        root_dir = _config_path('root', 'root_dir')
+    if not encoding:
+        encoding = config_overrides.get('encoding') or None
+    if not verbose:
+        verbose = bool(config_overrides.get('verbose', False))
+
+    if not input_file:
+        click.echo(
+            "Error: --input_tex is required (or specify input_tex in project config)",
+            err=True,
+        )
+        sys.exit(1)
+
+    input_path = Path(input_file).resolve()
+    if not input_path.is_file():
+        click.echo(f"Error: input file not found: {input_path}", err=True)
+        sys.exit(1)
+
+    if root_dir and not Path(root_dir).is_dir():
+        click.echo(f"Error: --root directory not found: {root_dir}", err=True)
+        sys.exit(1)
+
+    if output_file:
+        output_path = Path(output_file)
+    else:
+        output_path = input_path.parent / f"{input_path.stem}_packed.zip"
+    if output_path.suffix.lower() != '.zip':
+        output_path = output_path.with_suffix('.zip')
+    output_path = output_path.resolve()
+
+    try:
+        result = pack_project(
+            input_path,
+            output_path,
+            root_dir=root_dir,
+            encoding=encoding,
+        )
+    except FileNotFoundError as e:
+        click.echo(f"Error: {e}", err=True)
+        sys.exit(1)
+    except Exception as e:
+        click.echo(f"Error packing project: {e}", err=True)
+        sys.exit(1)
+
+    if result.count == 0:
+        click.echo("No files to pack.", err=True)
+        sys.exit(1)
+
+    click.echo(f"Packed {result.count} file(s) to {output_path}")
+    if verbose:
+        for _path, arcname in result.files:
+            click.echo(f"  {arcname}")
+
+    if result.external:
+        click.echo(
+            f"Warning: {len(result.external)} file(s) outside the archive root "
+            f"were flattened to the archive top level:",
+            err=True,
+        )
+        for path in result.external:
+            click.echo(f"  {path}", err=True)
+
+    if result.missing:
+        click.echo(
+            f"Warning: {len(result.missing)} referenced file(s) not found "
+            f"(not packed):",
+            err=True,
+        )
+        for path in result.missing:
+            click.echo(f"  {path}", err=True)
+
+
 @cli.command('build')
 @click.option('--input', '-i', 'input_file',
               required=True,

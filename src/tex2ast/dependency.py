@@ -29,7 +29,8 @@ def find_dependencies(content: str, base_dir: Path) -> dict[str, list[Path]]:
     # Find \include and \input
     for match in INCLUDE_PATTERN.finditer(content):
         file_ref = match.group(1).strip()
-        if not file_ref.endswith('.tex'):
+        # Only append .tex when no extension is given (\input{table.dat} etc.)
+        if not Path(file_ref).suffix:
             file_ref += '.tex'
         file_path = (base_dir / file_ref).resolve()
         deps['tex'].append(file_path)
